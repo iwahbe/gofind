@@ -80,6 +80,6 @@ func GoFind() *cobra.Command {
 
 func writeSymbolLocation(out io.Writer, locations []*search.SymbolLocation) {
 	for _, location := range locations {
-		fmt.Fprintf(out, "%s:%d:%d\n", location.Filename, location.Line, location.Column)
+		fmt.Fprintf(out, "%s:%d:%d %s\n", location.Filename, location.Line, location.Column, location.SymbolName)
 	}
 }

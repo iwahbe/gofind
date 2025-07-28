@@ -37,7 +37,7 @@ func main() {
 `,
 			},
 			symbol:         "HelloWorld",
-			expectedOutput: "main.go:5:6",
+			expectedOutput: "main.go:5:6 HelloWorld",
 		},
 		{
 			name: "find type definition",
@@ -54,7 +54,7 @@ type Status int
 `,
 			},
 			symbol:         "User",
-			expectedOutput: "types.go:3:6",
+			expectedOutput: "types.go:3:6 User",
 		},
 		{
 			name: "find constant definition",
@@ -69,7 +69,7 @@ const (
 `,
 			},
 			symbol:         "MaxRetries",
-			expectedOutput: "constants.go:4:2",
+			expectedOutput: "constants.go:4:2 MaxRetries",
 		},
 		{
 			name: "find top level definition",
@@ -81,7 +81,7 @@ const MaxRetries = 3
 `,
 			},
 			symbol:         "MaxRetries",
-			expectedOutput: "constants.go:3:7",
+			expectedOutput: "constants.go:3:7 MaxRetries",
 		},
 		{
 			name: "symbol not found",
@@ -115,7 +115,7 @@ func Helper() string {
 `,
 			},
 			symbol:         "Helper",
-			expectedOutput: "pkg/utils.go:3:6",
+			expectedOutput: "pkg/utils.go:3:6 Helper",
 		},
 	}
 

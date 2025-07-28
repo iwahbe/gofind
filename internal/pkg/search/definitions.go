@@ -19,10 +19,11 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type SymbolLocation struct {
-	Decl     ast.Decl
-	Filename string
-	Line     int
-	Column   int
+	Decl       ast.Decl
+	Filename   string
+	Line       int
+	Column     int
+	SymbolName string
 }
 
 // FindSymbolDefinitions find where the symbol is declared.
@@ -149,10 +150,11 @@ func findSymbolInPackage(_ context.Context, pkg *build.Package, symbolName strin
 							if ident != nil && ident.Name == symbolName {
 								position := fset.Position(ident.Pos())
 								return &SymbolLocation{
-									Decl:     decl,
-									Filename: position.Filename,
-									Line:     position.Line,
-									Column:   position.Column,
+									Decl:       decl,
+									Filename:   position.Filename,
+									Line:       position.Line,
+									Column:     position.Column,
+									SymbolName: symbolName,
 								}, nil
 							}
 						}
@@ -163,10 +165,11 @@ func findSymbolInPackage(_ context.Context, pkg *build.Package, symbolName strin
 			if name == symbolName {
 				position := fset.Position(pos)
 				return &SymbolLocation{
-					Decl:     decl,
-					Filename: position.Filename,
-					Line:     position.Line,
-					Column:   position.Column,
+					Decl:       decl,
+					Filename:   position.Filename,
+					Line:       position.Line,
+					Column:     position.Column,
+					SymbolName: symbolName,
 				}, nil
 			}
 		}

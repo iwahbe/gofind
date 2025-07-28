@@ -111,17 +111,29 @@ func (a *usageAnalyzer) parsePackage(packagePath string) (*ast.Package, error) {
 	}
 
 	fullPath := filepath.Join(a.moduleRoot, packagePath)
-	pkgs, err := parser.ParseDir(a.fset, fullPath, nil, parser.ParseComments)
+
+	// Custom file filter to handle test files
+	filter := func(info os.FileInfo) bool {
+		if !strings.HasSuffix(info.Name(), ".go") {
+			return false
+		}
+		if !a.includeTestFiles && strings.HasSuffix(info.Name(), "_test.go") {
+			return false
+		}
+		return true
+	}
+
+	pkgs, err := parser.ParseDir(a.fset, fullPath, filter, parser.ParseComments)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse package at %s: %w", fullPath, err)
 	}
 
+	// Find the main package (not _test package)
 	for name, pkg := range pkgs {
-		if !a.includeTestFiles && strings.HasSuffix(name, "_test") {
-			continue
+		if !strings.HasSuffix(name, "_test") {
+			a.packageCache[packagePath] = pkg
+			return pkg, nil
 		}
-		a.packageCache[packagePath] = pkg
-		return pkg, nil
 	}
 
 	return nil, fmt.Errorf("no suitable package found at %s", fullPath)
@@ -228,16 +240,28 @@ func (a *usageAnalyzer) createSymbolLocation(fn *ast.FuncDecl, file *ast.File) *
 
 	pos := a.fset.Position(fn.Name.Pos())
 	return &SymbolLocation{
-		Decl:     fn,
-		Filename: pos.Filename,
-		Line:     pos.Line,
-		Column:   pos.Column,
+		Decl:       fn,
+		Filename:   pos.Filename,
+		Line:       pos.Line,
+		Column:     pos.Column,
+		SymbolName: fn.Name.Name,
 	}
 }
 
 func (a *usageAnalyzer) isDuplicate(location *SymbolLocation) bool {
 	key := a.getSymbolKey(location)
-	return a.processedSymbols[key]
+	if a.processedSymbols[key] {
+		return true
+	}
+
+	// Also check if it's already in the marked functions list
+	for _, existing := range a.markedFunctions {
+		if a.getSymbolKey(existing) == key {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (a *usageAnalyzer) findCrossPackageReferences(ctx context.Context, symbol *SymbolLocation) error {
