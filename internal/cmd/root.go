@@ -32,7 +32,12 @@ func GoFind() *cobra.Command {
 			return err
 		}
 
-		locations, err := search.FindSymbolDefinitions(cmd.Context(), cwd, symbolName)
+		cache, err := search.NewPackageCache(cmd.Context(), cwd, false)
+		if err != nil {
+			return err
+		}
+
+		locations, err := search.FindSymbolDefinitions(cmd.Context(), symbolName, cache)
 		if err != nil {
 			return err
 		}
@@ -58,7 +63,13 @@ func GoFind() *cobra.Command {
 			return err
 		}
 
-		locations, err := search.FindSymbolDefinitions(cmd.Context(), cwd, symbolName)
+		// Create shared cache to avoid parsing packages twice
+		cache, err := search.NewPackageCache(cmd.Context(), cwd, *includeTests)
+		if err != nil {
+			return err
+		}
+
+		locations, err := search.FindSymbolDefinitions(cmd.Context(), symbolName, cache)
 		if err != nil {
 			return err
 		}
@@ -68,13 +79,13 @@ func GoFind() *cobra.Command {
 		}
 
 		if *explain {
-			usages, err := search.FindSymbolUsageWithChain(cmd.Context(), locations[0], cwd, *includeTests)
+			usages, err := search.FindSymbolUsageWithChain(cmd.Context(), locations[0], cache)
 			if err != nil {
 				return err
 			}
 			writeSymbolChain(cmd.OutOrStdout(), usages)
 		} else {
-			usages, err := search.FindSymbolUsage(cmd.Context(), locations[0], cwd, *includeTests)
+			usages, err := search.FindSymbolUsage(cmd.Context(), locations[0], cache)
 			if err != nil {
 				return err
 			}

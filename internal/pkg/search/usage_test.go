@@ -1,7 +1,6 @@
 package search
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,12 +13,12 @@ import (
 
 func TestFindSymbolUsage(t *testing.T) {
 	tests := []struct {
-		name           string
-		projectFiles   map[string]string
-		symbol         string
-		includeTests   bool
-		expectedUsage  []string // file:line:column format
-		expectedError  bool
+		name          string
+		projectFiles  map[string]string
+		symbol        string
+		includeTests  bool
+		expectedUsage []string // file:line:column format
+		expectedError bool
 	}{
 		{
 			name: "direct function usage",
@@ -382,8 +381,12 @@ func TestTarget(t *testing.T) {
 			projectDir := createTempProject(t, tt.projectFiles)
 			defer os.RemoveAll(projectDir)
 
+			// Create shared cache for both operations
+			cache, err := NewPackageCache(t.Context(), projectDir, tt.includeTests)
+			require.NoError(t, err, "failed to create package cache")
+
 			// First find the symbol definition
-			symbols, err := FindSymbolDefinitions(context.Background(), projectDir, tt.symbol)
+			symbols, err := FindSymbolDefinitions(t.Context(), tt.symbol, cache)
 			if tt.expectedError {
 				require.Error(t, err, "expected error finding symbol definition")
 				return
@@ -392,7 +395,7 @@ func TestTarget(t *testing.T) {
 			require.NotEmpty(t, symbols, "symbol not found")
 
 			// Find usage of the symbol
-			usage, err := FindSymbolUsage(context.Background(), symbols[0], projectDir, tt.includeTests)
+			usage, err := FindSymbolUsage(t.Context(), symbols[0], cache)
 			require.NoError(t, err, "failed to find symbol usage")
 
 			// Convert usage to relative paths for comparison

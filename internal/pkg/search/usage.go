@@ -4,11 +4,6 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
-	"go/build"
-	"go/parser"
-	"go/token"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -17,18 +12,12 @@ type SymbolChain struct {
 }
 
 type usageAnalyzer struct {
-	moduleRoot       string
-	includeTestFiles bool
+	cache *PackageCache
 
 	// Work queue and tracking
 	workQueue        []*SymbolLocation
 	processedSymbols map[string]bool
 	markedFunctions  []*SymbolLocation
-
-	// Caching for performance
-	packageCache map[string]*ast.Package
-	importGraph  map[string][]string
-	fset         *token.FileSet
 }
 
 type chainAnalyzer struct {
@@ -39,14 +28,10 @@ type chainAnalyzer struct {
 }
 
 // FindSymbolUsage finds the set of functions that refer to symbol, either directly or indirectly.
-func FindSymbolUsage(ctx context.Context, symbol *SymbolLocation, moduleRoot string, includeTestFiles bool) ([]*SymbolLocation, error) {
+func FindSymbolUsage(ctx context.Context, symbol *SymbolLocation, cache *PackageCache) ([]*SymbolLocation, error) {
 	analyzer := &usageAnalyzer{
-		moduleRoot:       moduleRoot,
-		includeTestFiles: includeTestFiles,
+		cache:            cache,
 		processedSymbols: make(map[string]bool),
-		packageCache:     make(map[string]*ast.Package),
-		importGraph:      make(map[string][]string),
-		fset:             token.NewFileSet(),
 	}
 
 	// Initialize with target symbol
@@ -78,14 +63,10 @@ func FindSymbolUsage(ctx context.Context, symbol *SymbolLocation, moduleRoot str
 }
 
 // FindSymbolUsageWithChain finds the set of functions that refer to symbol and returns their call chains.
-func FindSymbolUsageWithChain(ctx context.Context, symbol *SymbolLocation, moduleRoot string, includeTestFiles bool) ([]*SymbolChain, error) {
+func FindSymbolUsageWithChain(ctx context.Context, symbol *SymbolLocation, cache *PackageCache) ([]*SymbolChain, error) {
 	baseAnalyzer := &usageAnalyzer{
-		moduleRoot:       moduleRoot,
-		includeTestFiles: includeTestFiles,
+		cache:            cache,
 		processedSymbols: make(map[string]bool),
-		packageCache:     make(map[string]*ast.Package),
-		importGraph:      make(map[string][]string),
-		fset:             token.NewFileSet(),
 	}
 
 	analyzer := &chainAnalyzer{
@@ -135,17 +116,9 @@ func FindSymbolUsageWithChain(ctx context.Context, symbol *SymbolLocation, modul
 }
 
 func (a *usageAnalyzer) getSymbolKey(symbol *SymbolLocation) string {
-	packagePath := a.getPackagePathFromFilename(symbol.Filename)
+	packagePath := a.cache.getPackagePathFromFilename(symbol.Filename)
 	symbolName := a.getSymbolName(symbol)
 	return fmt.Sprintf("%s:%s", packagePath, symbolName)
-}
-
-func (a *usageAnalyzer) getPackagePathFromFilename(filename string) string {
-	rel, err := filepath.Rel(a.moduleRoot, filename)
-	if err != nil {
-		return filepath.Dir(filename)
-	}
-	return filepath.Dir(rel)
 }
 
 func (a *usageAnalyzer) getSymbolName(symbol *SymbolLocation) string {
@@ -173,80 +146,13 @@ func (a *usageAnalyzer) getSymbolName(symbol *SymbolLocation) string {
 	return "unknown"
 }
 
-func (a *usageAnalyzer) parsePackage(packagePath string) (*ast.Package, error) {
-	if pkg, exists := a.packageCache[packagePath]; exists {
-		return pkg, nil
-	}
-
-	fullPath := filepath.Join(a.moduleRoot, packagePath)
-
-	// Custom file filter to handle test files
-	filter := func(info os.FileInfo) bool {
-		if !strings.HasSuffix(info.Name(), ".go") {
-			return false
-		}
-		if !a.includeTestFiles && strings.HasSuffix(info.Name(), "_test.go") {
-			return false
-		}
-		return true
-	}
-
-	pkgs, err := parser.ParseDir(a.fset, fullPath, filter, parser.ParseComments)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse package at %s: %w", fullPath, err)
-	}
-
-	// Find the main package (not _test package)
-	for name, pkg := range pkgs {
-		if !strings.HasSuffix(name, "_test") {
-			a.packageCache[packagePath] = pkg
-			return pkg, nil
-		}
-	}
-
-	return nil, fmt.Errorf("no suitable package found at %s", fullPath)
-}
-
 func (a *usageAnalyzer) buildImportGraph() error {
-	if len(a.importGraph) > 0 {
-		return nil
-	}
-
-	// Find the go.mod to get the module path
-	moduleRoot, modFile, err := findGoMod(context.Background(), a.moduleRoot)
-	if err != nil {
-		return err
-	}
-
-	return filepath.Walk(moduleRoot, func(path string, info os.FileInfo, err error) error {
-		if err != nil || !info.IsDir() || strings.HasPrefix(info.Name(), ".") {
-			return err
-		}
-
-		pkg, err := build.Default.ImportDir(path, 0)
-		if err != nil {
-			return nil
-		}
-
-		rel, err := filepath.Rel(moduleRoot, path)
-		if err != nil {
-			return nil
-		}
-
-		for _, imp := range pkg.Imports {
-			if strings.HasPrefix(imp, modFile.Module.Mod.Path) {
-				importRel, _ := strings.CutPrefix(imp, modFile.Module.Mod.Path+"/")
-				a.importGraph[importRel] = append(a.importGraph[importRel], rel)
-			}
-		}
-
-		return nil
-	})
+	return a.cache.buildImportGraph()
 }
 
 func (a *usageAnalyzer) findDirectReferences(ctx context.Context, symbol *SymbolLocation) error {
-	packagePath := a.getPackagePathFromFilename(symbol.Filename)
-	pkg, err := a.parsePackage(packagePath)
+	packagePath := a.cache.getPackagePathFromFilename(symbol.Filename)
+	pkg, err := a.cache.parsePackage(packagePath)
 	if err != nil {
 		return err
 	}
@@ -306,7 +212,7 @@ func (a *usageAnalyzer) createSymbolLocation(fn *ast.FuncDecl, file *ast.File) *
 		return nil
 	}
 
-	pos := a.fset.Position(fn.Name.Pos())
+	pos := a.cache.fset.Position(fn.Name.Pos())
 	return &SymbolLocation{
 		Decl:       fn,
 		Filename:   pos.Filename,
@@ -337,16 +243,19 @@ func (a *usageAnalyzer) findCrossPackageReferences(ctx context.Context, symbol *
 		return err
 	}
 
-	symbolPkgPath := a.getPackagePathFromFilename(symbol.Filename)
+	symbolPkgPath := a.cache.getPackagePathFromFilename(symbol.Filename)
 	symbolName := a.getSymbolName(symbol)
 
-	importingPkgs, exists := a.importGraph[symbolPkgPath]
-	if !exists {
+	importingPkgs, err := a.cache.getImportingPackages(symbolPkgPath)
+	if err != nil {
+		return err
+	}
+	if len(importingPkgs) == 0 {
 		return nil
 	}
 
 	for _, importingPkg := range importingPkgs {
-		pkg, err := a.parsePackage(importingPkg)
+		pkg, err := a.cache.parsePackage(importingPkg)
 		if err != nil {
 			continue
 		}
@@ -419,8 +328,8 @@ func (a *usageAnalyzer) getPackageAlias(targetPkgPath string, file *ast.File) st
 }
 
 func (a *chainAnalyzer) findDirectReferencesWithChain(ctx context.Context, symbol *SymbolLocation) error {
-	packagePath := a.getPackagePathFromFilename(symbol.Filename)
-	pkg, err := a.parsePackage(packagePath)
+	packagePath := a.cache.getPackagePathFromFilename(symbol.Filename)
+	pkg, err := a.cache.parsePackage(packagePath)
 	if err != nil {
 		return err
 	}
@@ -462,18 +371,21 @@ func (a *chainAnalyzer) findCrossPackageReferencesWithChain(ctx context.Context,
 		return err
 	}
 
-	symbolPkgPath := a.getPackagePathFromFilename(symbol.Filename)
+	symbolPkgPath := a.cache.getPackagePathFromFilename(symbol.Filename)
 	symbolName := a.getSymbolName(symbol)
 	symbolKey := a.getSymbolKey(symbol)
 	currentChains := a.symbolToChains[symbolKey]
 
-	importingPkgs, exists := a.importGraph[symbolPkgPath]
-	if !exists {
+	importingPkgs, err := a.cache.getImportingPackages(symbolPkgPath)
+	if err != nil {
+		return err
+	}
+	if len(importingPkgs) == 0 {
 		return nil
 	}
 
 	for _, importingPkg := range importingPkgs {
-		pkg, err := a.parsePackage(importingPkg)
+		pkg, err := a.cache.parsePackage(importingPkg)
 		if err != nil {
 			continue
 		}

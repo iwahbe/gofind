@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build"
-	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -38,12 +37,8 @@ type SymbolLocation struct {
 //
 // If a symbol is declared by name, then FindSymbolDefinitions will error when it finds
 // multiple symbols with the same name.
-func FindSymbolDefinitions(ctx context.Context, cwd, symbolName string) ([]*SymbolLocation, error) {
-	moduleRoot, modFile, err := findGoMod(ctx, cwd)
-	if err != nil {
-		return nil, fmt.Errorf("unable to find enclosing go.mod: %w", err)
-	}
-
+func FindSymbolDefinitions(ctx context.Context, symbolName string, cache *PackageCache) ([]*SymbolLocation, error) {
+	moduleRoot, modFile := cache.getModuleInfo()
 	var packages []*build.Package
 
 	// This is an absolute name
@@ -58,51 +53,23 @@ func FindSymbolDefinitions(ctx context.Context, cwd, symbolName string) ([]*Symb
 		}
 		symbolName = inModulePath[i+1:]
 		inModulePath = inModulePath[:i]
-		pkg, err := build.Default.ImportDir(filepath.Join(moduleRoot, inModulePath), build.ImportComment)
+		pkg, err := cache.getBuildPackage(filepath.Join(moduleRoot, inModulePath))
 		if err != nil {
 			return nil, fmt.Errorf("could not import expected package at %s", filepath.Join(moduleRoot, inModulePath))
 		}
 		packages = []*build.Package{pkg}
 	} else {
 		// It must be just a symbol, so find all packages in the module
-		err := filepath.Walk(moduleRoot, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-			if !info.IsDir() || strings.HasPrefix(info.Name(), ".") {
-				return nil
-			}
-
-			// Check if this directory contains Go files
-			entries, err := os.ReadDir(path)
-			if err != nil {
-				return nil // Skip directories we can't read
-			}
-
-			hasGoFiles := false
-			for _, entry := range entries {
-				if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
-					hasGoFiles = true
-					break
-				}
-			}
-
-			if hasGoFiles {
-				pkg, err := build.Default.ImportDir(path, 0)
-				if err == nil {
-					packages = append(packages, pkg)
-				}
-			}
-			return nil
-		})
+		var err error
+		packages, err = cache.findAllPackages()
 		if err != nil {
-			return nil, fmt.Errorf("failed to walk module directory: %w", err)
+			return nil, fmt.Errorf("failed to find packages in module: %w", err)
 		}
 	}
 
 	var symbols []*SymbolLocation
 	for _, p := range packages {
-		location, err := findSymbolInPackage(ctx, p, symbolName)
+		location, err := findSymbolInPackage(ctx, cache, p, symbolName)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
@@ -115,17 +82,22 @@ func FindSymbolDefinitions(ctx context.Context, cwd, symbolName string) ([]*Symb
 	return symbols, nil
 }
 
-func findSymbolInPackage(_ context.Context, pkg *build.Package, symbolName string) (*SymbolLocation, error) {
-	fset := token.NewFileSet()
+func findSymbolInPackage(_ context.Context, cache *PackageCache, pkg *build.Package, symbolName string) (*SymbolLocation, error) {
+	moduleRoot, _ := cache.getModuleInfo()
+	rel, err := filepath.Rel(moduleRoot, pkg.Dir)
+	if err != nil {
+		return nil, fmt.Errorf("unable to get relative path for package %s: %w", pkg.ImportPath, err)
+	}
 
-	for _, filename := range pkg.GoFiles {
-		fullPath := filepath.Join(pkg.Dir, filename)
-		src, err := parser.ParseFile(fset, fullPath, nil, 0)
-		if err != nil {
-			return nil, fmt.Errorf("unable to parse %s: %w", fullPath, err)
-		}
+	astPkg, err := cache.parsePackage(rel)
+	if err != nil {
+		return nil, fmt.Errorf("unable to parse package %s: %w", pkg.ImportPath, err)
+	}
 
-		for _, decl := range src.Decls {
+	fset := cache.fset
+
+	for _, file := range astPkg.Files {
+		for _, decl := range file.Decls {
 			var name string
 			var pos token.Pos
 			switch d := decl.(type) {
