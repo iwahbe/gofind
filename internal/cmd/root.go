@@ -32,12 +32,12 @@ func GoFind() *cobra.Command {
 				return err
 			}
 
-			decl, err := search.FindSymbolDefinition(context.Background(), cwd, symbolName)
+			location, err := search.FindSymbolDefinition(cmd.Context(), cwd, symbolName)
 			if err != nil {
 				return err
 			}
 
-			fmt.Fprintf(cmd.OutOrStdout(), "Found definition: %T\n", decl)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s:%d:%d\n", location.Filename, location.Line, location.Column)
 			return nil
 		},
 	}

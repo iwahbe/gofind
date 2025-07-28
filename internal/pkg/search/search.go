@@ -17,6 +17,13 @@ import (
 
 var ErrNotFound = errors.New("not found")
 
+type SymbolLocation struct {
+	Decl     ast.Decl
+	Filename string
+	Line     int
+	Column   int
+}
+
 type Usage struct {
 	Pkg      build.Package
 	Function ast.FuncDecl
@@ -35,7 +42,7 @@ type Usage struct {
 //
 // If a symbol is declared by name, then FindSymbolDefinition will error when it finds
 // multiple symbols with the same name.
-func FindSymbolDefinition(ctx context.Context, cwd, symbolName string) (ast.Decl, error) {
+func FindSymbolDefinition(ctx context.Context, cwd, symbolName string) (*SymbolLocation, error) {
 	moduleRoot, modFile, err := findGoMod(ctx, cwd)
 	if err != nil {
 		return nil, fmt.Errorf("unable to find enclosing go.mod: %w", err)
@@ -97,25 +104,28 @@ func FindSymbolDefinition(ctx context.Context, cwd, symbolName string) (ast.Decl
 		}
 	}
 
-	var foundDecl ast.Decl
+	var foundLocation *SymbolLocation
 	for _, p := range packages {
-		decl, err := findSymbolInPackage(ctx, p, symbolName)
+		location, err := findSymbolInPackage(ctx, p, symbolName)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
-		if foundDecl != nil {
+		if err != nil {
+			return nil, fmt.Errorf("error searching package %s: %w", p.ImportPath, err)
+		}
+		if foundLocation != nil {
 			return nil, errors.New("found multiple decls that match that symbol")
 		}
-		foundDecl = decl
+		foundLocation = location
 	}
-	if foundDecl == nil {
+	if foundLocation == nil {
 		return nil, ErrNotFound
 	}
 
-	return foundDecl, nil
+	return foundLocation, nil
 }
 
-func findSymbolInPackage(_ context.Context, pkg *build.Package, symbolName string) (ast.Decl, error) {
+func findSymbolInPackage(_ context.Context, pkg *build.Package, symbolName string) (*SymbolLocation, error) {
 	fset := token.NewFileSet()
 
 	for _, filename := range pkg.GoFiles {
@@ -127,10 +137,12 @@ func findSymbolInPackage(_ context.Context, pkg *build.Package, symbolName strin
 
 		for _, decl := range src.Decls {
 			var name string
+			var pos token.Pos
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
 				if d.Name != nil {
 					name = d.Name.Name
+					pos = d.Name.Pos()
 				}
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
@@ -138,11 +150,18 @@ func findSymbolInPackage(_ context.Context, pkg *build.Package, symbolName strin
 					case *ast.TypeSpec:
 						if s.Name != nil {
 							name = s.Name.Name
+							pos = s.Name.Pos()
 						}
 					case *ast.ValueSpec:
 						for _, ident := range s.Names {
 							if ident != nil && ident.Name == symbolName {
-								return decl, nil
+								position := fset.Position(ident.Pos())
+								return &SymbolLocation{
+									Decl:     decl,
+									Filename: position.Filename,
+									Line:     position.Line,
+									Column:   position.Column,
+								}, nil
 							}
 						}
 					}
@@ -150,7 +169,13 @@ func findSymbolInPackage(_ context.Context, pkg *build.Package, symbolName strin
 			}
 
 			if name == symbolName {
-				return decl, nil
+				position := fset.Position(pos)
+				return &SymbolLocation{
+					Decl:     decl,
+					Filename: position.Filename,
+					Line:     position.Line,
+					Column:   position.Column,
+				}, nil
 			}
 		}
 	}
