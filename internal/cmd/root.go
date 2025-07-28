@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/iwahbe/gofind/internal/pkg/search"
@@ -15,32 +17,69 @@ func GoFind() *cobra.Command {
 		Long:          `A Go application built with Cobra for command line interface`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Println("Hello from gofind!")
-		},
 	}
 
 	definitionCmd := &cobra.Command{
 		Use:   "definition <symbol>",
 		Short: "Find the definition of a symbol",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			symbolName := args[0]
-			cwd, err := os.Getwd()
-			if err != nil {
-				return err
-			}
+	}
+	definitionCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		symbolName := args[0]
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
 
-			location, err := search.FindSymbolDefinition(cmd.Context(), cwd, symbolName)
-			if err != nil {
-				return err
-			}
+		locations, err := search.FindSymbolDefinitions(cmd.Context(), cwd, symbolName)
+		if err != nil {
+			return err
+		}
+		writeSymbolLocation(cmd.OutOrStdout(), locations)
 
-			fmt.Fprintf(cmd.OutOrStdout(), "%s:%d:%d\n", location.Filename, location.Line, location.Column)
-			return nil
-		},
+		if len(locations) == 0 {
+			return errors.New("")
+		}
+		return nil
 	}
 
-	root.AddCommand(definitionCmd)
+	usageCmd := &cobra.Command{
+		Use:   "usage <symbol>",
+		Short: "Find usages of a symbol",
+		Args:  cobra.ExactArgs(1),
+	}
+	includeTests := usageCmd.Flags().Bool("include-tests", false, "Include test files in usage search")
+	usageCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		symbolName := args[0]
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+
+		locations, err := search.FindSymbolDefinitions(cmd.Context(), cwd, symbolName)
+		if err != nil {
+			return err
+		}
+
+		if len(locations) == 0 {
+			return errors.New("")
+		}
+
+		usages, err := search.FindSymbolUsage(cmd.Context(), locations[0], cwd, *includeTests)
+		if err != nil {
+			return err
+		}
+		writeSymbolLocation(cmd.OutOrStdout(), usages)
+
+		return nil
+	}
+
+	root.AddCommand(definitionCmd, usageCmd)
 	return root
+}
+
+func writeSymbolLocation(out io.Writer, locations []*search.SymbolLocation) {
+	for _, location := range locations {
+		fmt.Fprintf(out, "%s:%d:%d\n", location.Filename, location.Line, location.Column)
+	}
 }

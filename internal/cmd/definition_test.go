@@ -72,6 +72,18 @@ const (
 			expectedOutput: "constants.go:4:2",
 		},
 		{
+			name: "find top level definition",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"constants.go": `package main
+
+const MaxRetries = 3
+`,
+			},
+			symbol:         "MaxRetries",
+			expectedOutput: "constants.go:3:7",
+		},
+		{
 			name: "symbol not found",
 			projectFiles: map[string]string{
 				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",

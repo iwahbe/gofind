@@ -8,6 +8,7 @@ import (
 	"go/build"
 	"go/parser"
 	"go/token"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,25 +25,20 @@ type SymbolLocation struct {
 	Column   int
 }
 
-type Usage struct {
-	Pkg      build.Package
-	Function ast.FuncDecl
-}
-
-// FindSymbolDefinition find where the symbol is declared.
+// FindSymbolDefinitions find where the symbol is declared.
 //
 // Symbols can be declared with an absolute path (`<module>/<package...>.name`). For
 // example:
 //
-// - github.com/iwahbe/gofind/internal/pkg/search.FindSymbolDefinition
+// - github.com/iwahbe/gofind/internal/pkg/search.FindSymbolDefinitions
 //
 // Symbols can also be declared just by name:
 //
-// - FindSymbolDefinition
+// - FindSymbolDefinitions
 //
-// If a symbol is declared by name, then FindSymbolDefinition will error when it finds
+// If a symbol is declared by name, then FindSymbolDefinitions will error when it finds
 // multiple symbols with the same name.
-func FindSymbolDefinition(ctx context.Context, cwd, symbolName string) (*SymbolLocation, error) {
+func FindSymbolDefinitions(ctx context.Context, cwd, symbolName string) ([]*SymbolLocation, error) {
 	moduleRoot, modFile, err := findGoMod(ctx, cwd)
 	if err != nil {
 		return nil, fmt.Errorf("unable to find enclosing go.mod: %w", err)
@@ -62,10 +58,11 @@ func FindSymbolDefinition(ctx context.Context, cwd, symbolName string) (*SymbolL
 		}
 		symbolName = inModulePath[i+1:]
 		inModulePath = inModulePath[:i]
-		pkg, err := build.Default.ImportDir(filepath.Join(moduleRoot, inModulePath), build.FindOnly)
+		pkg, err := build.Default.ImportDir(filepath.Join(moduleRoot, inModulePath), build.ImportComment)
 		if err != nil {
 			return nil, fmt.Errorf("could not import expected package at %s", filepath.Join(moduleRoot, inModulePath))
 		}
+		log.Printf("Found package %s (symbolName = %s)", filepath.Join(moduleRoot, inModulePath), symbolName)
 		packages = []*build.Package{pkg}
 	} else {
 		// It must be just a symbol, so find all packages in the module
@@ -104,8 +101,9 @@ func FindSymbolDefinition(ctx context.Context, cwd, symbolName string) (*SymbolL
 		}
 	}
 
-	var foundLocation *SymbolLocation
+	var symbols []*SymbolLocation
 	for _, p := range packages {
+		log.Printf("Searching for %s in %s", symbolName, p.Name)
 		location, err := findSymbolInPackage(ctx, p, symbolName)
 		if errors.Is(err, ErrNotFound) {
 			continue
@@ -113,16 +111,10 @@ func FindSymbolDefinition(ctx context.Context, cwd, symbolName string) (*SymbolL
 		if err != nil {
 			return nil, fmt.Errorf("error searching package %s: %w", p.ImportPath, err)
 		}
-		if foundLocation != nil {
-			return nil, errors.New("found multiple decls that match that symbol")
-		}
-		foundLocation = location
-	}
-	if foundLocation == nil {
-		return nil, ErrNotFound
+		symbols = append(symbols, location)
 	}
 
-	return foundLocation, nil
+	return symbols, nil
 }
 
 func findSymbolInPackage(_ context.Context, pkg *build.Package, symbolName string) (*SymbolLocation, error) {
@@ -210,8 +202,4 @@ func findGoMod(_ context.Context, dir string) (moduleRoot string, file *modfile.
 
 		return currentDir, parsedFile, nil
 	}
-}
-
-func SearchForSymbol(ctx context.Context, moduleRoot string, includeTestFiles bool) ([]Usage, error) {
-	panic("TODO")
 }
