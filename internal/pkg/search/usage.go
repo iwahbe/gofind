@@ -12,6 +12,10 @@ import (
 	"strings"
 )
 
+type SymbolChain struct {
+	Chain []*SymbolLocation
+}
+
 type usageAnalyzer struct {
 	moduleRoot       string
 	includeTestFiles bool
@@ -25,6 +29,13 @@ type usageAnalyzer struct {
 	packageCache map[string]*ast.Package
 	importGraph  map[string][]string
 	fset         *token.FileSet
+}
+
+type chainAnalyzer struct {
+	*usageAnalyzer
+	// Track call chains - each symbol can have multiple chains leading to it
+	symbolToChains map[string][][]*SymbolLocation
+	chains         []*SymbolChain
 }
 
 // FindSymbolUsage finds the set of functions that refer to symbol, either directly or indirectly.
@@ -64,6 +75,63 @@ func FindSymbolUsage(ctx context.Context, symbol *SymbolLocation, moduleRoot str
 	}
 
 	return analyzer.markedFunctions, nil
+}
+
+// FindSymbolUsageWithChain finds the set of functions that refer to symbol and returns their call chains.
+func FindSymbolUsageWithChain(ctx context.Context, symbol *SymbolLocation, moduleRoot string, includeTestFiles bool) ([]*SymbolChain, error) {
+	baseAnalyzer := &usageAnalyzer{
+		moduleRoot:       moduleRoot,
+		includeTestFiles: includeTestFiles,
+		processedSymbols: make(map[string]bool),
+		packageCache:     make(map[string]*ast.Package),
+		importGraph:      make(map[string][]string),
+		fset:             token.NewFileSet(),
+	}
+
+	analyzer := &chainAnalyzer{
+		usageAnalyzer:  baseAnalyzer,
+		symbolToChains: make(map[string][][]*SymbolLocation),
+		chains:         []*SymbolChain{},
+	}
+
+	// Initialize with target symbol - this is the start of all chains
+	targetKey := analyzer.getSymbolKey(symbol)
+	analyzer.symbolToChains[targetKey] = [][]*SymbolLocation{{symbol}}
+	analyzer.workQueue = append(analyzer.workQueue, symbol)
+
+	// Process queue until empty
+	for len(analyzer.workQueue) > 0 {
+		current := analyzer.workQueue[0]
+		analyzer.workQueue = analyzer.workQueue[1:]
+
+		symbolKey := analyzer.getSymbolKey(current)
+		if analyzer.processedSymbols[symbolKey] {
+			continue
+		}
+		analyzer.processedSymbols[symbolKey] = true
+
+		// Find direct references in same package
+		if err := analyzer.findDirectReferencesWithChain(ctx, current); err != nil {
+			return nil, err
+		}
+
+		// Find references in importing packages
+		if err := analyzer.findCrossPackageReferencesWithChain(ctx, current); err != nil {
+			return nil, err
+		}
+	}
+
+	// Convert all chains to final result format
+	for _, chains := range analyzer.symbolToChains {
+		for _, chain := range chains {
+			// Only include chains that are longer than 1 (i.e., have actual usage)
+			if len(chain) > 1 {
+				analyzer.chains = append(analyzer.chains, &SymbolChain{Chain: chain})
+			}
+		}
+	}
+
+	return analyzer.chains, nil
 }
 
 func (a *usageAnalyzer) getSymbolKey(symbol *SymbolLocation) string {
@@ -348,4 +416,93 @@ func (a *usageAnalyzer) getPackageAlias(targetPkgPath string, file *ast.File) st
 		}
 	}
 	return ""
+}
+
+func (a *chainAnalyzer) findDirectReferencesWithChain(ctx context.Context, symbol *SymbolLocation) error {
+	packagePath := a.getPackagePathFromFilename(symbol.Filename)
+	pkg, err := a.parsePackage(packagePath)
+	if err != nil {
+		return err
+	}
+
+	symbolName := a.getSymbolName(symbol)
+	symbolKey := a.getSymbolKey(symbol)
+	currentChains := a.symbolToChains[symbolKey]
+
+	for _, file := range pkg.Files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			if fn, ok := n.(*ast.FuncDecl); ok {
+				if a.functionReferencesSymbol(fn, symbolName, packagePath) {
+					location := a.createSymbolLocation(fn, file)
+					if location != nil && !a.isDuplicate(location) {
+						locationKey := a.getSymbolKey(location)
+
+						// Create chains for this new symbol
+						for _, chain := range currentChains {
+							newChain := make([]*SymbolLocation, len(chain)+1)
+							copy(newChain, chain)
+							newChain[len(chain)] = location
+							a.symbolToChains[locationKey] = append(a.symbolToChains[locationKey], newChain)
+						}
+
+						a.markedFunctions = append(a.markedFunctions, location)
+						a.workQueue = append(a.workQueue, location)
+					}
+				}
+			}
+			return true
+		})
+	}
+
+	return nil
+}
+
+func (a *chainAnalyzer) findCrossPackageReferencesWithChain(ctx context.Context, symbol *SymbolLocation) error {
+	if err := a.buildImportGraph(); err != nil {
+		return err
+	}
+
+	symbolPkgPath := a.getPackagePathFromFilename(symbol.Filename)
+	symbolName := a.getSymbolName(symbol)
+	symbolKey := a.getSymbolKey(symbol)
+	currentChains := a.symbolToChains[symbolKey]
+
+	importingPkgs, exists := a.importGraph[symbolPkgPath]
+	if !exists {
+		return nil
+	}
+
+	for _, importingPkg := range importingPkgs {
+		pkg, err := a.parsePackage(importingPkg)
+		if err != nil {
+			continue
+		}
+
+		for _, file := range pkg.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if fn, ok := n.(*ast.FuncDecl); ok {
+					if a.functionUsesImportedSymbol(fn, symbolName, symbolPkgPath, file) {
+						location := a.createSymbolLocation(fn, file)
+						if location != nil && !a.isDuplicate(location) {
+							locationKey := a.getSymbolKey(location)
+
+							// Create chains for this new symbol
+							for _, chain := range currentChains {
+								newChain := make([]*SymbolLocation, len(chain)+1)
+								copy(newChain, chain)
+								newChain[len(chain)] = location
+								a.symbolToChains[locationKey] = append(a.symbolToChains[locationKey], newChain)
+							}
+
+							a.markedFunctions = append(a.markedFunctions, location)
+							a.workQueue = append(a.workQueue, location)
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+
+	return nil
 }

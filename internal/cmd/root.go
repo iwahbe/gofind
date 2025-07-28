@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/iwahbe/gofind/internal/pkg/search"
 	"github.com/spf13/cobra"
@@ -49,6 +50,7 @@ func GoFind() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 	}
 	includeTests := usageCmd.Flags().Bool("include-tests", false, "Include test files in usage search")
+	explain := usageCmd.Flags().Bool("explain", false, "Show call chain explaining how each usage is reached")
 	usageCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		symbolName := args[0]
 		cwd, err := os.Getwd()
@@ -65,11 +67,19 @@ func GoFind() *cobra.Command {
 			return errors.New("")
 		}
 
-		usages, err := search.FindSymbolUsage(cmd.Context(), locations[0], cwd, *includeTests)
-		if err != nil {
-			return err
+		if *explain {
+			usages, err := search.FindSymbolUsageWithChain(cmd.Context(), locations[0], cwd, *includeTests)
+			if err != nil {
+				return err
+			}
+			writeSymbolChain(cmd.OutOrStdout(), usages)
+		} else {
+			usages, err := search.FindSymbolUsage(cmd.Context(), locations[0], cwd, *includeTests)
+			if err != nil {
+				return err
+			}
+			writeSymbolLocation(cmd.OutOrStdout(), usages)
 		}
-		writeSymbolLocation(cmd.OutOrStdout(), usages)
 
 		return nil
 	}
@@ -81,5 +91,17 @@ func GoFind() *cobra.Command {
 func writeSymbolLocation(out io.Writer, locations []*search.SymbolLocation) {
 	for _, location := range locations {
 		fmt.Fprintf(out, "%s:%d:%d %s\n", location.Filename, location.Line, location.Column, location.SymbolName)
+	}
+}
+
+func writeSymbolChain(out io.Writer, chains []*search.SymbolChain) {
+	for _, chain := range chains {
+		parts := make([]string, len(chain.Chain))
+		// Reverse the chain so target appears on the right
+		for i, location := range chain.Chain {
+			reverseIndex := len(chain.Chain) - 1 - i
+			parts[reverseIndex] = fmt.Sprintf("%s:%d:%d %s", location.Filename, location.Line, location.Column, location.SymbolName)
+		}
+		fmt.Fprintf(out, "%s\n", strings.Join(parts, " <- "))
 	}
 }

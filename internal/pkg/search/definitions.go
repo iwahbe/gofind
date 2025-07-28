@@ -8,7 +8,6 @@ import (
 	"go/build"
 	"go/parser"
 	"go/token"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,7 +62,6 @@ func FindSymbolDefinitions(ctx context.Context, cwd, symbolName string) ([]*Symb
 		if err != nil {
 			return nil, fmt.Errorf("could not import expected package at %s", filepath.Join(moduleRoot, inModulePath))
 		}
-		log.Printf("Found package %s (symbolName = %s)", filepath.Join(moduleRoot, inModulePath), symbolName)
 		packages = []*build.Package{pkg}
 	} else {
 		// It must be just a symbol, so find all packages in the module
@@ -104,7 +102,6 @@ func FindSymbolDefinitions(ctx context.Context, cwd, symbolName string) ([]*Symb
 
 	var symbols []*SymbolLocation
 	for _, p := range packages {
-		log.Printf("Searching for %s in %s", symbolName, p.Name)
 		location, err := findSymbolInPackage(ctx, p, symbolName)
 		if errors.Is(err, ErrNotFound) {
 			continue
