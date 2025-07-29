@@ -66,13 +66,20 @@ func findUsage(definition *analysis.Analyzer) *analysis.Analyzer {
 
 							witnessed[obj] = struct{}{}
 
+							markFunction := func(fact analysis.Fact) {
+								if !pass.ImportObjectFact(fObj, fact) {
+									mustRepeat = true
+									pass.ExportObjectFact(fObj, fact)
+								}
+							}
+
 							if _, ok := definitions.all[obj]; ok {
-								pass.ExportObjectFact(fObj, new(directlyUsed))
+								markFunction(new(directlyUsed))
 								break // This is the strongest statement we can make, so we can be done with this function.
 							} else if pass.ImportObjectFact(obj, new(directlyUsed)) {
-								pass.ExportObjectFact(fObj, new(transitivlyUsed))
+								markFunction(new(transitivlyUsed))
 							} else if pass.ImportObjectFact(obj, new(transitivlyUsed)) {
-								pass.ExportObjectFact(fObj, new(transitivlyUsed))
+								markFunction(new(transitivlyUsed))
 							}
 						}
 					}

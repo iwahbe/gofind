@@ -564,16 +564,17 @@ func FunctionB(n int) {
 	println(TargetFunction())
 }
 
-func main() {
-	FunctionA(5)
-}
+func FunctionC() { FunctionA(5) }
+
+func main() { FunctionC() }
 `,
 			},
 			symbol: "TargetFunction",
 			expectedOutput: []string{
 				"main.go:7:6 FunctionA",
 				"main.go:14:6 FunctionB",
-				"main.go:21:6 main",
+				"main.go:21:6 FunctionC",
+				"main.go:23:6 main",
 			},
 		},
 	}
