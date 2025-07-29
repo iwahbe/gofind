@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/iwahbe/gofind/internal/pkg/search"
 	"github.com/spf13/cobra"
@@ -32,12 +31,7 @@ func GoFind() *cobra.Command {
 			return err
 		}
 
-		cache, err := search.NewPackageCache(cmd.Context(), cwd, false)
-		if err != nil {
-			return err
-		}
-
-		locations, err := search.FindSymbolDefinitions(cmd.Context(), symbolName, cache)
+		locations, err := search.FindSymbolDefinitions(cmd.Context(), cwd, symbolName, false)
 		if err != nil {
 			return err
 		}
@@ -57,42 +51,9 @@ func GoFind() *cobra.Command {
 	includeTests := usageCmd.Flags().Bool("include-tests", false, "Include test files in usage search")
 	explain := usageCmd.Flags().Bool("explain", false, "Show call chain explaining how each usage is reached")
 	usageCmd.RunE = func(cmd *cobra.Command, args []string) error {
-		symbolName := args[0]
-		cwd, err := os.Getwd()
-		if err != nil {
-			return err
-		}
 
-		// Create shared cache to avoid parsing packages twice
-		cache, err := search.NewPackageCache(cmd.Context(), cwd, *includeTests)
-		if err != nil {
-			return err
-		}
-
-		locations, err := search.FindSymbolDefinitions(cmd.Context(), symbolName, cache)
-		if err != nil {
-			return err
-		}
-
-		if len(locations) == 0 {
-			return errors.New("")
-		}
-
-		if *explain {
-			usages, err := search.FindSymbolUsageWithChain(cmd.Context(), locations[0], cache)
-			if err != nil {
-				return err
-			}
-			writeSymbolChain(cmd.OutOrStdout(), usages)
-		} else {
-			usages, err := search.FindSymbolUsage(cmd.Context(), locations[0], cache)
-			if err != nil {
-				return err
-			}
-			writeSymbolLocation(cmd.OutOrStdout(), usages)
-		}
-
-		return nil
+		_, _ = includeTests, explain
+		return errors.New("unimplemented")
 	}
 
 	root.AddCommand(definitionCmd, usageCmd)
@@ -102,17 +63,5 @@ func GoFind() *cobra.Command {
 func writeSymbolLocation(out io.Writer, locations []*search.SymbolLocation) {
 	for _, location := range locations {
 		fmt.Fprintf(out, "%s:%d:%d %s\n", location.Filename, location.Line, location.Column, location.SymbolName)
-	}
-}
-
-func writeSymbolChain(out io.Writer, chains []*search.SymbolChain) {
-	for _, chain := range chains {
-		parts := make([]string, len(chain.Chain))
-		// Reverse the chain so target appears on the right
-		for i, location := range chain.Chain {
-			reverseIndex := len(chain.Chain) - 1 - i
-			parts[reverseIndex] = fmt.Sprintf("%s:%d:%d %s", location.Filename, location.Line, location.Column, location.SymbolName)
-		}
-		fmt.Fprintf(out, "%s\n", strings.Join(parts, " <- "))
 	}
 }

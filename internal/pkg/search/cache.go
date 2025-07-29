@@ -16,6 +16,8 @@ import (
 
 // PackageCache provides shared caching for package parsing and module information
 // to avoid duplicate work when using both FindSymbolDefinitions and FindSymbolUsage.
+// Note: The new analysis-based implementation in usage.go doesn't rely heavily on this cache,
+// but it's maintained for compatibility and for the definitions functionality.
 type PackageCache struct {
 	moduleRoot       string
 	modFile          *modfile.File
