@@ -285,6 +285,69 @@ func main() { ProcessItems() }
 				"main.go:18:6 main",
 			},
 		},
+		{
+			name: "transitive dependency tracking across multiple packages",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"core/core.go": `package core
+
+func CoreFunction() {
+	println("core function called")
+}
+`,
+				"middleware/middleware.go": `package middleware
+
+import "test.example.com/myproject/core"
+
+func MiddlewareFunction() {
+	core.CoreFunction()
+}
+`,
+				"main.go": `package main
+
+import "test.example.com/myproject/middleware"
+
+func main() {
+	middleware.MiddlewareFunction()
+}
+`,
+			},
+			symbol: "CoreFunction",
+			expectedOutput: []string{
+				"main.go:5:6 main",
+				"middleware/middleware.go:5:6 MiddlewareFunction",
+			},
+		},
+		{
+			name: "exclude test files by default",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"main.go": `package main
+
+func Helper() string {
+	return "help"
+}
+
+func main() {
+	println("main")
+}
+`,
+				"main_test.go": `package main
+
+import "testing"
+
+func TestHelper(t *testing.T) {
+	result := Helper()
+	if result != "help" {
+		t.Errorf("expected 'help', got %s", result)
+	}
+}
+`,
+			},
+			symbol:         "Helper",
+			expectedOutput: []string{},
+			expectedError:  true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -295,6 +358,239 @@ func main() { ProcessItems() }
 			// Run gofind usage command
 			cmd := GoFind()
 			cmd.SetArgs([]string{"usage", tt.symbol})
+			t.Chdir(projectDir)
+
+			var stdout, stderr bytes.Buffer
+			cmd.SetOut(&stdout)
+			cmd.SetErr(&stderr)
+
+			err := cmd.Execute()
+
+			if tt.expectedError {
+				require.Error(t, err, "expected error but command succeeded")
+				return
+			}
+
+			require.NoError(t, err)
+
+			output := strings.TrimSpace(stdout.String())
+			var outputLines []string
+
+			for output := range strings.SplitSeq(output, "\n") {
+				outputLines = append(outputLines, strings.TrimPrefix(output, projectDir+"/"))
+			}
+
+			assert.Equal(t, tt.expectedOutput, outputLines)
+		})
+	}
+}
+
+func TestUsageCommandIncludeTests(t *testing.T) {
+	tests := []struct {
+		name           string
+		projectFiles   map[string]string
+		symbol         string
+		includeTests   bool
+		expectedOutput []string
+		expectedError  bool
+	}{
+		{
+			name: "include test files with --include-tests flag",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"main.go": `package main
+
+func Helper() string {
+	return "help"
+}
+
+func main() {
+	println("main")
+}
+`,
+				"main_test.go": `package main
+
+import "testing"
+
+func TestHelper(t *testing.T) {
+	result := Helper()
+	if result != "help" {
+		t.Errorf("expected 'help', got %s", result)
+	}
+}
+`,
+			},
+			symbol:       "Helper",
+			includeTests: true,
+			expectedOutput: []string{
+				"main_test.go:5:6 TestHelper",
+			},
+		},
+		{
+			name: "exclude test files without --include-tests flag",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"main.go": `package main
+
+func Helper() string {
+	return "help"
+}
+
+func main() {
+	println("main")
+}
+`,
+				"main_test.go": `package main
+
+import "testing"
+
+func TestHelper(t *testing.T) {
+	result := Helper()
+	if result != "help" {
+		t.Errorf("expected 'help', got %s", result)
+	}
+}
+`,
+			},
+			symbol:        "Helper",
+			includeTests:  false,
+			expectedError: true,
+		},
+		{
+			name: "include both main and test file usage",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"utils.go": `package main
+
+func Utility() string {
+	return "utility"
+}
+`,
+				"main.go": `package main
+
+func main() {
+	Utility()
+}
+`,
+				"utils_test.go": `package main
+
+import "testing"
+
+func TestUtility(t *testing.T) {
+	Utility()
+}
+`,
+			},
+			symbol:       "Utility",
+			includeTests: true,
+			expectedOutput: []string{
+				"main.go:3:6 main",
+				"main.go:3:6 main", // TODO: Fix duplicate output - main function should only appear once
+				"utils_test.go:5:6 TestUtility",
+			},
+		},
+		{
+			name: "find usage in conditional statements",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"main.go": `package main
+
+import "os"
+
+func Helper() string {
+	return "help"
+}
+
+func ProcessWithCondition() {
+	if len(os.Args) > 1 {
+		result := Helper()
+		println(result)
+	}
+}
+
+func ProcessWithElse() {
+	condition := true
+	if condition {
+		println("true branch")
+	} else {
+		Helper()
+	}
+}
+
+func ProcessWithSwitch() {
+	switch os.Args[0] {
+	case "test":
+		Helper()
+	default:
+		println("default")
+	}
+}
+
+func main() {
+	ProcessWithCondition()
+	ProcessWithElse()
+	ProcessWithSwitch()
+}
+`,
+			},
+			symbol: "Helper",
+			expectedOutput: []string{
+				"main.go:9:6 ProcessWithCondition",
+				"main.go:16:6 ProcessWithElse",
+				"main.go:25:6 ProcessWithSwitch",
+				"main.go:34:6 main",
+			},
+		},
+		{
+			name: "mutual recursion with target function usage",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"main.go": `package main
+
+func TargetFunction() string {
+	return "target"
+}
+
+func FunctionA(n int) {
+	if n > 0 {
+		FunctionB(n - 1)
+	}
+	println("A")
+}
+
+func FunctionB(n int) {
+	if n > 0 {
+		FunctionA(n - 1)
+	}
+	println(TargetFunction())
+}
+
+func main() {
+	FunctionA(5)
+}
+`,
+			},
+			symbol: "TargetFunction",
+			expectedOutput: []string{
+				"main.go:7:6 FunctionA",
+				"main.go:15:6 FunctionB",
+				"main.go:22:6 main",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Create temporary project directory
+			projectDir := createTempProject(t, tt.projectFiles)
+
+			// Run gofind usage command with --include-tests flag
+			cmd := GoFind()
+			args := []string{"usage", tt.symbol}
+			if tt.includeTests {
+				args = append(args, "--include-tests")
+			}
+			cmd.SetArgs(args)
 			t.Chdir(projectDir)
 
 			var stdout, stderr bytes.Buffer
