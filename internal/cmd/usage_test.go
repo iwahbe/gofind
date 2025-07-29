@@ -182,6 +182,109 @@ func main() {
 				"main.go:19:6 main",
 			},
 		},
+		{
+			name: "method call on global variable",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"main.go": `package main
+
+type HasMethod struct{}
+
+func (HasMethod) Method() {}
+
+var hasMethod HasMethod
+
+func UseMethod() { hasMethod.Method() }
+
+func main() { UseMethod() }
+`,
+			},
+			symbol: "hasMethod",
+			expectedOutput: []string{
+				"main.go:9:6 UseMethod",
+				"main.go:11:6 main",
+			},
+		},
+		{
+			name: "field access on global variable",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"main.go": `package main
+
+type HasField struct {
+	Field string
+}
+
+var hasField HasField
+
+func UseField() {
+	println(hasField.Field)
+}
+
+func main() { UseField() }
+`,
+			},
+			symbol: "hasField",
+			expectedOutput: []string{
+				"main.go:9:6 UseField",
+				"main.go:13:6 main",
+			},
+		},
+		{
+			name: "global variable access across package boundary",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"config/config.go": `package config
+
+var DatabaseURL string = "localhost:5432"
+`,
+				"main.go": `package main
+
+import "test.example.com/myproject/config"
+
+func ConnectDB() {
+	println(config.DatabaseURL)
+}
+
+func main() { ConnectDB() }
+`,
+			},
+			symbol: "DatabaseURL",
+			expectedOutput: []string{
+				"main.go:5:6 ConnectDB",
+				"main.go:9:6 main",
+			},
+		},
+		{
+			name: "global variable usage inside anonymous function",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"main.go": `package main
+
+var counter int
+
+func ProcessItems() {
+	items := []string{"a", "b", "c"}
+
+	process := func(item string) {
+		counter++
+		println(item, counter)
+	}
+
+	for _, item := range items {
+		process(item)
+	}
+}
+
+func main() { ProcessItems() }
+`,
+			},
+			symbol: "counter",
+			expectedOutput: []string{
+				"main.go:5:6 ProcessItems",
+				"main.go:18:6 main",
+			},
+		},
 	}
 
 	for _, tt := range tests {

@@ -45,7 +45,7 @@ func findUsage(definition *analysis.Analyzer) *analysis.Analyzer {
 						if obj == nil {
 							continue
 						}
-						if _, ok := definitions.roots[obj]; ok {
+						if _, ok := definitions.all[obj]; ok {
 							pass.ExportObjectFact(fObj, new(directlyUsed))
 							break // This is the strongest statement we can make, so we can be done with this function.
 						} else if pass.ImportObjectFact(obj, new(directlyUsed)) {

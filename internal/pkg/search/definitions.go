@@ -28,12 +28,13 @@ func FindSymbolDefinitions(ctx context.Context, wd, symbolName string, includeTe
 }
 
 type definitions struct {
-	roots map[types.Object]struct{}
+	local []types.Object
+	all   map[types.Object]struct{}
 }
 
 func (d definitions) GetResults() iter.Seq2[token.Pos, string] {
 	return func(yield func(token.Pos, string) bool) {
-		for obj := range d.roots {
+		for _, obj := range d.local {
 			if !yield(obj.Pos(), obj.Name()) {
 				break
 			}
@@ -88,13 +89,13 @@ func findDefinitions(symbolName string, modFile *modfile.File) (*analysis.Analyz
 				}
 			})
 
-			result := definitions{roots: map[types.Object]struct{}{}}
+			result := definitions{all: map[types.Object]struct{}{}}
 			for _, fact := range pass.AllObjectFacts() {
-				if fact.Object.Pkg() != pass.Pkg {
-					continue
+				if fact.Object.Pkg() == pass.Pkg {
+					result.local = append(result.local, fact.Object)
 				}
 				_ = fact.Fact.(*isDefinition)
-				result.roots[fact.Object] = struct{}{}
+				result.all[fact.Object] = struct{}{}
 			}
 
 			return result, nil
