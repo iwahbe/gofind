@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/iwahbe/gofind/internal/pkg/search"
 	"github.com/spf13/cobra"
@@ -84,6 +86,18 @@ func usage() *cobra.Command {
 }
 
 func writeSymbolLocation(out io.Writer, locations []*search.SymbolLocation) {
+	slices.SortFunc(locations, func(a, b *search.SymbolLocation) int {
+		if x := cmp.Compare(a.Filename, b.Filename); x != 0 {
+			return x
+		}
+		if x := cmp.Compare(a.Line, b.Line); x != 0 {
+			return x
+		}
+		if x := cmp.Compare(a.Column, b.Column); x != 0 {
+			return x
+		}
+		return cmp.Compare(a.SymbolName, b.SymbolName)
+	})
 	for _, location := range locations {
 		fmt.Fprintf(out, "%s:%d:%d %s\n", location.Filename, location.Line, location.Column, location.SymbolName)
 	}

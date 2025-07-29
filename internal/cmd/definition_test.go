@@ -123,7 +123,6 @@ func Helper() string {
 		t.Run(tt.name, func(t *testing.T) {
 			// Create temporary project directory
 			projectDir := createTempProject(t, tt.projectFiles)
-			defer os.RemoveAll(projectDir)
 
 			// Run gofind definition command
 			cmd := GoFind()

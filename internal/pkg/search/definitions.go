@@ -17,7 +17,7 @@ import (
 )
 
 func FindSymbolDefinitions(ctx context.Context, wd, symbolName string, includeTestFiles bool) ([]*SymbolLocation, error) {
-	return runAnalysis(ctx, wd, symbolName, includeTestFiles, func(modFile *modfile.File) ([]*analysis.Analyzer, error) {
+	return runAnalysis(ctx, wd, includeTestFiles, func(modFile *modfile.File) ([]*analysis.Analyzer, error) {
 		find, err := findDefinitions(symbolName, modFile)
 		if err != nil {
 			return nil, err
@@ -53,8 +53,7 @@ func findDefinitions(symbolName string, modFile *modfile.File) (*analysis.Analyz
 			return nil, fmt.Errorf("expected %s%s.<symbolName>: could not find symbol name", modFile.Module.Mod.Path, inModulePath)
 		}
 		symbolName = inModulePath[i+1:]
-		pkgPath = inModulePath[:i]
-
+		pkgPath = modFile.Module.Mod.Path + inModulePath[:i]
 	}
 
 	markObject := func(pass *analysis.Pass, name *ast.Ident) {

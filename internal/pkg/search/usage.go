@@ -16,7 +16,7 @@ import (
 )
 
 func FindSymbolUsage(ctx context.Context, wd, symbolName string, includeTestFiles bool) ([]*SymbolLocation, error) {
-	return runAnalysis(ctx, wd, symbolName, includeTestFiles, func(modFile *modfile.File) ([]*analysis.Analyzer, error) {
+	return runAnalysis(ctx, wd, includeTestFiles, func(modFile *modfile.File) ([]*analysis.Analyzer, error) {
 		definition, err := findDefinitions(symbolName, modFile)
 		if err != nil {
 			return nil, err
@@ -39,23 +39,24 @@ func findUsage(definition *analysis.Analyzer) *analysis.Analyzer {
 				}
 				fObj := pass.TypesInfo.Defs[f.Name]
 				ast.Inspect(f.Body, func(n ast.Node) bool {
-					ident, ok := n.(*ast.Ident)
-					if !ok {
+					switch n := n.(type) {
+					case *ast.Ident:
+						obj := pass.TypesInfo.Uses[n]
+						if obj == nil {
+							return true
+						}
+						if _, ok := definitions.roots[obj]; ok {
+							pass.ExportObjectFact(fObj, new(directlyUsed))
+							return false // This is the strongest statement we can make, so we can be done with this function.
+						} else if pass.ImportObjectFact(obj, new(directlyUsed)) {
+							pass.ExportObjectFact(fObj, new(transitivlyUsed))
+						} else if pass.ImportObjectFact(obj, new(transitivlyUsed)) {
+							pass.ExportObjectFact(fObj, new(transitivlyUsed))
+						}
+						return true
+					default:
 						return true
 					}
-					obj := pass.TypesInfo.Uses[ident]
-					if obj == nil {
-						return true
-					}
-					if _, ok := definitions.roots[obj]; ok {
-						pass.ExportObjectFact(fObj, new(directlyUsed))
-						return false // This is the strongest statement we can make, so we can be done with this function.
-					} else if pass.ImportObjectFact(obj, new(directlyUsed)) {
-						pass.ExportObjectFact(fObj, new(transitivlyUsed))
-					} else if pass.ImportObjectFact(obj, new(transitivlyUsed)) {
-						pass.ExportObjectFact(fObj, new(transitivlyUsed))
-					}
-					return true
 				})
 			}
 

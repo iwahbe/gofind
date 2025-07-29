@@ -24,7 +24,7 @@ type SymbolLocation struct {
 	SymbolName string
 }
 
-func runAnalysis(ctx context.Context, wd, symbolName string, includeTestFiles bool, a func(modFile *modfile.File) ([]*analysis.Analyzer, error)) ([]*SymbolLocation, error) {
+func runAnalysis(ctx context.Context, wd string, includeTestFiles bool, a func(modFile *modfile.File) ([]*analysis.Analyzer, error)) ([]*SymbolLocation, error) {
 
 	modRoot, modFile, err := findGoMod(ctx, wd)
 	if err != nil {
