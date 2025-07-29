@@ -48,7 +48,8 @@ Usage:
   gofind definition <symbol> [flags]
 
 Flags:
-  -h, --help   help for definition
+  -h, --help               help for definition
+      --tags stringArray   Build tags to set
 ```
 
 ### Find Symbol Usages
@@ -69,15 +70,15 @@ Usage:
   gofind usage <symbol> [flags]
 
 Flags:
-      --explain         Show call chain explaining how each usage is reached
-  -h, --help            help for usage
-      --include-tests   Include test files in usage search
+  -h, --help               help for usage
+      --include-tests      Include test files in usage search
+      --tags stringArray   Build tags to set
 ```
 
-#### Usage Flags
+#### Flags
 
 - `--include-tests`: Include test files (`*_test.go`) in the search results
-- `--explain`: Show the call chain explaining how each usage is reached (not yet implemented)
+- `--tags`: Set build tags for conditional compilation (can be used multiple times)
 
 ## Examples
 

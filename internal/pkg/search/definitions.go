@@ -16,8 +16,8 @@ import (
 	"golang.org/x/tools/go/ast/inspector"
 )
 
-func FindSymbolDefinitions(ctx context.Context, wd, symbolName string, includeTestFiles bool) ([]*SymbolLocation, error) {
-	return runAnalysis(ctx, wd, includeTestFiles, func(modFile *modfile.File) ([]*analysis.Analyzer, error) {
+func FindSymbolDefinitions(ctx context.Context, wd, symbolName string, includeTestFiles bool, buildFlags []string) ([]*SymbolLocation, error) {
+	return runAnalysis(ctx, wd, includeTestFiles, buildFlags, func(modFile *modfile.File) ([]*analysis.Analyzer, error) {
 		find, err := findDefinitions(symbolName, modFile)
 		if err != nil {
 			return nil, err

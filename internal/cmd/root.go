@@ -31,7 +31,7 @@ It expects that your source code is a valid Go module.`,
 }
 
 func definition() *cobra.Command {
-	definitionCmd := &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "definition <symbol>",
 		Short: "Find the definition of a symbol",
 		Long: `Find the definition of a symbol in the current module.
@@ -40,14 +40,15 @@ func definition() *cobra.Command {
 such as "github.com/example/myrepo/pkg/myproject.MyFunc".`,
 		Args: cobra.ExactArgs(1),
 	}
-	definitionCmd.RunE = func(cmd *cobra.Command, args []string) error {
+	buildTags := cmd.Flags().StringArray("tags", nil, "Build tags to set")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		symbolName := args[0]
 		cwd, err := os.Getwd()
 		if err != nil {
 			return err
 		}
 
-		locations, err := search.FindSymbolDefinitions(cmd.Context(), cwd, symbolName, false)
+		locations, err := search.FindSymbolDefinitions(cmd.Context(), cwd, symbolName, false, *buildTags)
 		if err != nil {
 			return err
 		}
@@ -58,11 +59,11 @@ such as "github.com/example/myrepo/pkg/myproject.MyFunc".`,
 		}
 		return nil
 	}
-	return definitionCmd
+	return cmd
 }
 
 func usage() *cobra.Command {
-	usageCmd := &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "usage <symbol>",
 		Short: "Find transitive usages of a symbol",
 		Long: `Find transitive usages of a symbol in the current module.
@@ -71,16 +72,16 @@ func usage() *cobra.Command {
 such as "github.com/example/myrepo/pkg/myproject.MyFunc".`,
 		Args: cobra.ExactArgs(1),
 	}
-	includeTests := usageCmd.Flags().Bool("include-tests", false, "Include test files in usage search")
-	explain := usageCmd.Flags().Bool("explain", false, "Show call chain explaining how each usage is reached")
-	usageCmd.RunE = func(cmd *cobra.Command, args []string) error {
+	includeTests := cmd.Flags().Bool("include-tests", false, "Include test files in usage search")
+	buildTags := cmd.Flags().StringArray("tags", nil, "Build tags to set")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		symbolName := args[0]
 		cwd, err := os.Getwd()
 		if err != nil {
 			return err
 		}
 
-		locations, err := search.FindSymbolUsage(cmd.Context(), cwd, symbolName, *includeTests)
+		locations, err := search.FindSymbolUsage(cmd.Context(), cwd, symbolName, *includeTests, *buildTags)
 		if err != nil {
 			return err
 		}
@@ -89,10 +90,9 @@ such as "github.com/example/myrepo/pkg/myproject.MyFunc".`,
 		if len(locations) == 0 {
 			return errors.New("no usage found")
 		}
-		_ = explain
 		return nil
 	}
-	return usageCmd
+	return cmd
 }
 
 func writeSymbolLocation(out io.Writer, locations []*search.SymbolLocation) {

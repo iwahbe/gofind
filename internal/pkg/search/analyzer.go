@@ -8,6 +8,7 @@ import (
 	"iter"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/analysis"
@@ -24,19 +25,24 @@ type SymbolLocation struct {
 	SymbolName string
 }
 
-func runAnalysis(ctx context.Context, wd string, includeTestFiles bool, a func(modFile *modfile.File) ([]*analysis.Analyzer, error)) ([]*SymbolLocation, error) {
-
+func runAnalysis(ctx context.Context, wd string, includeTestFiles bool, buildTags []string, a func(modFile *modfile.File) ([]*analysis.Analyzer, error)) ([]*SymbolLocation, error) {
 	modRoot, modFile, err := findGoMod(ctx, wd)
 	if err != nil {
 		return nil, err
 	}
 
+	var buildFlags []string
+	if len(buildTags) > 0 {
+		buildFlags = append([]string{"-tags"}, strings.Join(buildTags, ","))
+	}
+
 	// Load packages with appropriate configuration
 	cfg := &packages.Config{
-		Context: ctx,
-		Mode:    packages.LoadAllSyntax,
-		Tests:   includeTestFiles,
-		Dir:     modRoot,
+		Context:    ctx,
+		Mode:       packages.LoadAllSyntax,
+		Tests:      includeTestFiles,
+		Dir:        modRoot,
+		BuildFlags: buildFlags,
 	}
 
 	// Load all packages in the module using a pattern relative to the module root
