@@ -98,7 +98,12 @@ func writeSymbolLocation(out io.Writer, locations []*search.SymbolLocation) {
 		}
 		return cmp.Compare(a.SymbolName, b.SymbolName)
 	})
+	var last *search.SymbolLocation
 	for _, location := range locations {
+		if last != nil && *location == *last {
+			continue // Skip duplicates
+		}
+		last = location
 		fmt.Fprintf(out, "%s:%d:%d %s\n", location.Filename, location.Line, location.Column, location.SymbolName)
 	}
 }

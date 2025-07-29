@@ -32,28 +32,52 @@ func findUsage(definition *analysis.Analyzer) *analysis.Analyzer {
 		Run: func(pass *analysis.Pass) (any, error) {
 			inspect := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 			definitions := pass.ResultOf[definition].(definitions)
-			for n := range inspect.PreorderSeq(new(ast.FuncDecl)) {
-				f := n.(*ast.FuncDecl)
-				if f.Body == nil {
-					continue
-				}
-				fObj := pass.TypesInfo.Defs[f.Name]
-				for n := range ast.Preorder(f.Body) {
-					switch n := n.(type) {
-					case *ast.Ident:
-						obj := pass.TypesInfo.Uses[n]
-						if obj == nil {
-							continue
-						}
-						if _, ok := definitions.all[obj]; ok {
-							pass.ExportObjectFact(fObj, new(directlyUsed))
-							break // This is the strongest statement we can make, so we can be done with this function.
-						} else if pass.ImportObjectFact(obj, new(directlyUsed)) {
-							pass.ExportObjectFact(fObj, new(transitivlyUsed))
-						} else if pass.ImportObjectFact(obj, new(transitivlyUsed)) {
-							pass.ExportObjectFact(fObj, new(transitivlyUsed))
+
+			witnessed := map[types.Object]struct{}{}
+			processed := map[types.Object]struct{}{}
+
+			mustRepeat := true
+			for mustRepeat {
+				mustRepeat = false
+				for n := range inspect.PreorderSeq(new(ast.FuncDecl)) {
+					f := n.(*ast.FuncDecl)
+					if f.Body == nil {
+						continue
+					}
+
+					fObj := pass.TypesInfo.Defs[f.Name]
+
+					// We have found some mutual recursion, so we need
+					// to repeat the analysis to make sure we didn't
+					// miss any functions.
+					_, alreadyWitnessed := witnessed[fObj]
+					_, alreadyProcessed := processed[fObj]
+					if alreadyWitnessed && !alreadyProcessed {
+						mustRepeat = true
+					}
+
+					for n := range ast.Preorder(f.Body) {
+						switch n := n.(type) {
+						case *ast.Ident:
+							obj := pass.TypesInfo.Uses[n]
+							if obj == nil {
+								continue
+							}
+
+							witnessed[obj] = struct{}{}
+
+							if _, ok := definitions.all[obj]; ok {
+								pass.ExportObjectFact(fObj, new(directlyUsed))
+								break // This is the strongest statement we can make, so we can be done with this function.
+							} else if pass.ImportObjectFact(obj, new(directlyUsed)) {
+								pass.ExportObjectFact(fObj, new(transitivlyUsed))
+							} else if pass.ImportObjectFact(obj, new(transitivlyUsed)) {
+								pass.ExportObjectFact(fObj, new(transitivlyUsed))
+							}
 						}
 					}
+					// Mark this struct as having been seen
+					processed[fObj] = struct{}{}
 				}
 			}
 

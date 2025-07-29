@@ -485,7 +485,6 @@ func TestUtility(t *testing.T) {
 			includeTests: true,
 			expectedOutput: []string{
 				"main.go:3:6 main",
-				"main.go:3:6 main", // TODO: Fix duplicate output - main function should only appear once
 				"utils_test.go:5:6 TestUtility",
 			},
 		},
@@ -573,8 +572,8 @@ func main() {
 			symbol: "TargetFunction",
 			expectedOutput: []string{
 				"main.go:7:6 FunctionA",
-				"main.go:15:6 FunctionB",
-				"main.go:22:6 main",
+				"main.go:14:6 FunctionB",
+				"main.go:21:6 main",
 			},
 		},
 	}
