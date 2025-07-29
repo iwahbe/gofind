@@ -23,15 +23,13 @@ func TestUsageCommand(t *testing.T) {
 				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
 				"main.go": `package main
 
-import "fmt"
-
 func F1() { }
 
 func main() { F1() }
 `,
 			},
-			symbol:         "HelloWorld",
-			expectedOutput: []string{"main.go:9:6 main"},
+			symbol:         "F1",
+			expectedOutput: []string{"main.go:5:6 main"},
 		},
 		{
 			name: "find type usage",
@@ -147,6 +145,41 @@ func main() {
 				"main.go:7:6 UseHelper1",
 				"main.go:12:6 UseHelper2",
 				"main.go:16:6 main",
+			},
+		},
+		{
+			name: "transitive function calls",
+			projectFiles: map[string]string{
+				"go.mod": "module test.example.com/myproject\n\ngo 1.21\n",
+				"main.go": `package main
+
+func CoreFunction() {
+	println("core")
+}
+
+func DirectCaller() {
+	CoreFunction()
+}
+
+func IndirectCaller() {
+	DirectCaller()
+}
+
+func VeryIndirectCaller() {
+	IndirectCaller()
+}
+
+func main() {
+	VeryIndirectCaller()
+}
+`,
+			},
+			symbol: "CoreFunction",
+			expectedOutput: []string{
+				"main.go:7:6 DirectCaller",
+				"main.go:11:6 IndirectCaller",
+				"main.go:15:6 VeryIndirectCaller",
+				"main.go:19:6 main",
 			},
 		},
 	}

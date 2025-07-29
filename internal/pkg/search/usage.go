@@ -38,26 +38,23 @@ func findUsage(definition *analysis.Analyzer) *analysis.Analyzer {
 					continue
 				}
 				fObj := pass.TypesInfo.Defs[f.Name]
-				ast.Inspect(f.Body, func(n ast.Node) bool {
+				for n := range ast.Preorder(f.Body) {
 					switch n := n.(type) {
 					case *ast.Ident:
 						obj := pass.TypesInfo.Uses[n]
 						if obj == nil {
-							return true
+							continue
 						}
 						if _, ok := definitions.roots[obj]; ok {
 							pass.ExportObjectFact(fObj, new(directlyUsed))
-							return false // This is the strongest statement we can make, so we can be done with this function.
+							break // This is the strongest statement we can make, so we can be done with this function.
 						} else if pass.ImportObjectFact(obj, new(directlyUsed)) {
 							pass.ExportObjectFact(fObj, new(transitivlyUsed))
 						} else if pass.ImportObjectFact(obj, new(transitivlyUsed)) {
 							pass.ExportObjectFact(fObj, new(transitivlyUsed))
 						}
-						return true
-					default:
-						return true
 					}
-				})
+				}
 			}
 
 			var usage usage
