@@ -19,6 +19,14 @@ func GoFind() *cobra.Command {
 		SilenceErrors: true,
 	}
 
+	root.AddCommand(
+		definition(),
+		usage(),
+	)
+	return root
+}
+
+func definition() *cobra.Command {
 	definitionCmd := &cobra.Command{
 		Use:   "definition <symbol>",
 		Short: "Find the definition of a symbol",
@@ -42,7 +50,10 @@ func GoFind() *cobra.Command {
 		}
 		return nil
 	}
+	return definitionCmd
+}
 
+func usage() *cobra.Command {
 	usageCmd := &cobra.Command{
 		Use:   "usage <symbol>",
 		Short: "Find usages of a symbol",
@@ -51,13 +62,25 @@ func GoFind() *cobra.Command {
 	includeTests := usageCmd.Flags().Bool("include-tests", false, "Include test files in usage search")
 	explain := usageCmd.Flags().Bool("explain", false, "Show call chain explaining how each usage is reached")
 	usageCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		symbolName := args[0]
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
 
-		_, _ = includeTests, explain
-		return errors.New("unimplemented")
+		locations, err := search.FindSymbolUsage(cmd.Context(), cwd, symbolName, *includeTests)
+		if err != nil {
+			return err
+		}
+		writeSymbolLocation(cmd.OutOrStdout(), locations)
+
+		if len(locations) == 0 {
+			return errors.New("no usage found")
+		}
+		_ = explain
+		return nil
 	}
-
-	root.AddCommand(definitionCmd, usageCmd)
-	return root
+	return usageCmd
 }
 
 func writeSymbolLocation(out io.Writer, locations []*search.SymbolLocation) {

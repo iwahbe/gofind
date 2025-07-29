@@ -4,16 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go/ast"
+	"go/token"
+	"iter"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/checker"
-	"golang.org/x/tools/go/analysis/passes/inspect"
-	"golang.org/x/tools/go/ast/inspector"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -26,7 +24,7 @@ type SymbolLocation struct {
 	SymbolName string
 }
 
-func runAnalysis(ctx context.Context, wd, symbolName string, includeTestFiles bool) ([]*SymbolLocation, error) {
+func runAnalysis(ctx context.Context, wd, symbolName string, includeTestFiles bool, a func(modFile *modfile.File) ([]*analysis.Analyzer, error)) ([]*SymbolLocation, error) {
 
 	modRoot, modFile, err := findGoMod(ctx, wd)
 	if err != nil {
@@ -47,59 +45,12 @@ func runAnalysis(ctx context.Context, wd, symbolName string, includeTestFiles bo
 		return nil, fmt.Errorf("failed to load packages: %w", err)
 	}
 
-	var pkgPath string
-	if strings.ContainsRune(symbolName, '/') {
-		inModulePath, ok := strings.CutPrefix(symbolName, modFile.Module.Mod.Path)
-		if !ok {
-			return nil, fmt.Errorf("symbol %q not in module %q", symbolName, modFile.Module.Mod.Path)
-		}
-		i := strings.LastIndexByte(inModulePath, '.')
-		if i < 0 {
-			return nil, fmt.Errorf("expected %s%s.<symbolName>: could not find symbol name", modFile.Module.Mod.Path, inModulePath)
-		}
-		symbolName = inModulePath[i+1:]
-		pkgPath = inModulePath[:i]
-
+	analysers, err := a(modFile)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load analyzers: %w", err)
 	}
 
-	markObject := func(pass *analysis.Pass, name *ast.Ident) {
-		obj := pass.TypesInfo.ObjectOf(name)
-		if (pkgPath == "" || pass.Pkg.Path() == pkgPath) && name.Name == symbolName {
-			pass.ExportObjectFact(obj, &isDefinition{})
-		}
-	}
-
-	definitions := &analysis.Analyzer{
-		Name: "definitions",
-		Doc:  "Finding symbols in Go modules",
-		Run: func(pass *analysis.Pass) (any, error) {
-			inspect := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
-			inspect.Preorder([]ast.Node{&ast.FuncDecl{}, &ast.GenDecl{}}, func(n ast.Node) {
-				switch n := n.(type) {
-				case *ast.FuncDecl:
-					markObject(pass, n.Name)
-				case *ast.GenDecl:
-					for _, spec := range n.Specs {
-						switch spec := spec.(type) {
-						case *ast.TypeSpec:
-							markObject(pass, spec.Name)
-						case *ast.ValueSpec:
-							for _, name := range spec.Names {
-								markObject(pass, name)
-							}
-						case *ast.ImportSpec:
-							// Do nothing
-						}
-					}
-				}
-			})
-			return nil, nil
-		},
-		Requires:  []*analysis.Analyzer{inspect.Analyzer},
-		FactTypes: []analysis.Fact{new(isDefinition)},
-	}
-
-	graph, err := checker.Analyze([]*analysis.Analyzer{definitions}, pkgs, &checker.Options{
+	graph, err := checker.Analyze(analysers, pkgs, &checker.Options{
 		Sequential:  false,
 		SanityCheck: true,
 	})
@@ -109,30 +60,27 @@ func runAnalysis(ctx context.Context, wd, symbolName string, includeTestFiles bo
 
 	found := []*SymbolLocation{}
 	for act := range graph.All() {
-		facts := act.AllObjectFacts()
-		for _, fact := range facts {
-			switch fact.Fact.(type) {
-			case *isDefinition:
-				pos := fact.Object.Pos()
-				file := act.Package.Fset.File(pos)
-				line := file.Line(pos)
-				found = append(found, &SymbolLocation{
-					Filename:   file.Name(),
-					Line:       line,
-					Column:     file.Offset(pos) - file.Offset(file.LineStart(line)) + 1,
-					SymbolName: symbolName,
-				})
-			default:
-				panic("Unexpected fact")
-			}
+		if act.Result == nil {
+			continue
+		}
+		facts := act.Result.(result)
+		for pos, name := range facts.GetResults() {
+			file := act.Package.Fset.File(pos)
+			line := file.Line(pos)
+			found = append(found, &SymbolLocation{
+				Filename:   file.Name(),
+				Line:       line,
+				Column:     file.Offset(pos) - file.Offset(file.LineStart(line)) + 1,
+				SymbolName: name,
+			})
 		}
 	}
 	return found, nil
 }
 
-type isDefinition struct{}
-
-func (*isDefinition) AFact() {}
+type result interface {
+	GetResults() iter.Seq2[token.Pos, string]
+}
 
 func findGoMod(_ context.Context, dir string) (moduleRoot string, file *modfile.File, _ error) {
 	currentDir := dir
