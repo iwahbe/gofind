@@ -14,9 +14,11 @@ import (
 
 func GoFind() *cobra.Command {
 	root := &cobra.Command{
-		Use:           "gofind",
-		Short:         "A Go application with Cobra CLI",
-		Long:          `A Go application built with Cobra for command line interface`,
+		Use:   "gofind",
+		Short: "Find Go symbols in your src code",
+		Long: `gofind finds go symbols in your source code for you.
+
+It expects that your source code is a valid Go module.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -32,7 +34,11 @@ func definition() *cobra.Command {
 	definitionCmd := &cobra.Command{
 		Use:   "definition <symbol>",
 		Short: "Find the definition of a symbol",
-		Args:  cobra.ExactArgs(1),
+		Long: `Find the definition of a symbol in the current module.
+
+<symbol> can be either an unqualified name, such as "MyFunc" or a fully qualified name,
+such as "github.com/example/myrepo/pkg/myproject.MyFunc".`,
+		Args: cobra.ExactArgs(1),
 	}
 	definitionCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		symbolName := args[0]
@@ -58,8 +64,12 @@ func definition() *cobra.Command {
 func usage() *cobra.Command {
 	usageCmd := &cobra.Command{
 		Use:   "usage <symbol>",
-		Short: "Find usages of a symbol",
-		Args:  cobra.ExactArgs(1),
+		Short: "Find transitive usages of a symbol",
+		Long: `Find transitive usages of a symbol in the current module.
+
+<symbol> can be either an unqualified name, such as "MyFunc" or a fully qualified name,
+such as "github.com/example/myrepo/pkg/myproject.MyFunc".`,
+		Args: cobra.ExactArgs(1),
 	}
 	includeTests := usageCmd.Flags().Bool("include-tests", false, "Include test files in usage search")
 	explain := usageCmd.Flags().Bool("explain", false, "Show call chain explaining how each usage is reached")
